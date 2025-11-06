@@ -3,6 +3,9 @@ package main
 import (
 	"fmt"
 	"net"
+	"os/exec"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/fatih/color"
@@ -14,25 +17,49 @@ var red = color.New(color.FgRed, color.Bold).SprintFunc()
 func main() {
 	fmt.Println("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
 
+	beastie := []string{
+		"/\\,-'''''-,/\\",
+		"\\_)       (_/",
+		"|           |",
+		"|           |",
+		" ;         ; ",
+		"  '-_____-' ",
+	}
+
+	i := 0
+	fmt.Printf("%s\t", red(beastie[i]))
+	i += 1
+
 	// Memory
 	if mem, err := getMemory(); err == nil {
 		fmt.Printf("%s\t%s\n", red("Memory:"), mem)
 	}
+
+	fmt.Printf("%s\t", red(beastie[i]))
+	i += 1
 
 	// Disk usage (ZFS root)
 	if disk, err := getDiskUsage("/"); err == nil {
 		fmt.Printf("%s\t%s\n", red("Disk:"), disk)
 	}
 
+	fmt.Printf("%s\t", red(beastie[i]))
+	i += 1
+
 	// ZFS ARC usage
 	if arc, err := getARC(); err == nil {
 		fmt.Printf("%s\t%s\n", red("ARC:"), arc)
 	}
 
+	fmt.Printf("%s\t", red(beastie[i]))
+	i += 1
+
 	// Network addresses
 	if addrs, err := getInterfaceAddrs("igb0"); err == nil {
 		for _, addr := range addrs {
 			fmt.Printf("%s\t%s\n", red(addr.Type+":"), addr.Addr)
+			fmt.Printf("%s\t", red(beastie[i]))
+			i += 1
 		}
 	}
 
@@ -88,7 +115,11 @@ func getDiskUsage(path string) (string, error) {
 		return "", err
 	}
 
-	total := stat.Blocks * uint64(stat.Bsize)
+	total, err := getZPoolSize("zroot")
+	if err != nil {
+		// UFS fallback
+		total = stat.Blocks * uint64(stat.Bsize)
+	}
 	free := stat.Bfree * uint64(stat.Bsize)
 	used := total - free
 
@@ -97,6 +128,15 @@ func getDiskUsage(path string) (string, error) {
 	usedPct := float64(used) / float64(total) * 100
 
 	return fmt.Sprintf("%.1fG used / %.1fG total (%.1f%%)", usedGB, totalGB, usedPct), nil
+}
+
+// getZPoolSize gets the size of the ZPool in bytes.
+func getZPoolSize(poolName string) (uint64, error) {
+	out, err := exec.Command("zpool", "list", "-Hp", "-o", "size", poolName).Output()
+	if err != nil {
+		return 0, err
+	}
+	return strconv.ParseUint(strings.TrimSpace(string(out)), 10, 64)
 }
 
 type InterfaceAddr struct {
