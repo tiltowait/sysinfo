@@ -16,31 +16,36 @@ func main() {
 
 	// Memory
 	if mem, err := getMemory(); err == nil {
-		fmt.Printf("%s  %s\n", red("Memory:"), mem)
+		fmt.Printf("%s\t%s\n", red("Memory:"), mem)
 	}
 
 	// Disk usage (ZFS root)
 	if disk, err := getDiskUsage("/"); err == nil {
-		fmt.Printf("%s    %s\n", red("Disk:"), disk)
+		fmt.Printf("%s\t%s\n", red("Disk:"), disk)
+	}
+
+	// ZFS ARC usage
+	if arc, err := getARC(); err == nil {
+		fmt.Printf("%s\t%s\n", red("ARC:"), arc)
 	}
 
 	// Network addresses
 	if addrs, err := getInterfaceAddrs("igb0"); err == nil {
 		for _, addr := range addrs {
-			fmt.Printf("%s %s\n", red(addr.Type+":"), addr.Addr)
+			fmt.Printf("%s\t%s\n", red(addr.Type+":"), addr.Addr)
 		}
 	}
 
 	// Uptime
 	if uptime, err := getUptime(); err == nil {
-		fmt.Printf("%s  %s\n", red("Uptime:"), formatDuration(uptime))
+		fmt.Printf("%s\t%s\n", red("Uptime:"), formatDuration(uptime))
 	}
 
 	fmt.Println("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
 }
 
-func humanReadable(pageSize, pages uint64) float64 {
-	return float64(pages*pageSize) / 1024 / 1024 / 1024
+func humanReadable(pages uint64) float64 {
+	return float64(pages) / 1024 / 1024 / 1024
 }
 
 // Get uptime using kern.boottime sysctl
@@ -61,7 +66,7 @@ func getMemory() (string, error) {
 		return "", err
 	}
 
-	physMem, _ := unix.SysctlUint64("hw.physmem")
+	physMem, _ := unix.SysctlUint64("hw.realmem")
 	arcSize, _ := unix.SysctlUint64("kstat.zfs.misc.arcstats.size")
 	freePages, _ := unix.SysctlUint32("vm.stats.vm.v_free_count")
 
@@ -69,11 +74,11 @@ func getMemory() (string, error) {
 	available := freeBytes + arcSize
 	used := physMem - available
 
-	physMemGB := humanReadable(1, physMem)
-	availGB := humanReadable(1, available)
-	usedGB := humanReadable(1, used)
+	physMemGB := humanReadable(physMem)
+	availGB := humanReadable(available)
+	usedGB := humanReadable(used)
 
-	return fmt.Sprintf("%.1fG used / %.1fG (%.1fG avail)", usedGB, physMemGB, availGB), nil
+	return fmt.Sprintf("%.1fG used / %.0fG (%.1fG avail)", usedGB, physMemGB, availGB), nil
 }
 
 // Get disk usage using statfs
@@ -121,11 +126,32 @@ func getInterfaceAddrs(ifname string) ([]InterfaceAddr, error) {
 		if ipv4 := ipnet.IP.To4(); ipv4 != nil {
 			result = append(result, InterfaceAddr{Type: "IPv4", Addr: ipv4.String()})
 		} else if ipv6 := ipnet.IP.To16(); ipv6 != nil {
-			result = append(result, InterfaceAddr{Type: "IPv6", Addr: ipv6.String()})
+			if !ipv6.IsLinkLocalUnicast() {
+				result = append(result, InterfaceAddr{Type: "IPv6", Addr: ipv6.String()})
+			}
 		}
 	}
 
 	return result, nil
+}
+
+// getARC gets ZFS ARC stats
+func getARC() (string, error) {
+	mfuSize, err := unix.SysctlUint64("kstat.zfs.misc.arcstats.mfu_size")
+	if err != nil {
+		// No ZFS, no ARC
+		return "", err
+	}
+	mruSize, _ := unix.SysctlUint64("kstat.zfs.misc.arcstats.mru_size")
+	arcSize, _ := unix.SysctlUint64("kstat.zfs.misc.arcstats.size")
+
+	mfuGB := humanReadable(mfuSize)
+	mruGB := humanReadable(mruSize)
+	arcGB := humanReadable(arcSize)
+
+	percent := float64(mfuSize) / float64(arcSize) * 100
+
+	return fmt.Sprintf("%.1fG Total, %.1fG MFU, %.1fG MRU (%.1f%%)", arcGB, mfuGB, mruGB, percent), nil
 }
 
 func formatDuration(d time.Duration) string {
