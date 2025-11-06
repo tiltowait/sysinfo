@@ -14,61 +14,72 @@ import (
 
 var red = color.New(color.FgRed, color.Bold).SprintFunc()
 
-func main() {
-	fmt.Println("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
+// BeastiePrinter safely prints ASCII art alongside system info
+type BeastiePrinter struct {
+	lines []string
+	index int
+}
 
-	beastie := []string{
-		"/\\,-'''''-,/\\",
-		"\\_)       (_/",
-		"|           |",
-		"|           |",
-		" ;         ; ",
-		"  '-_____-' ",
+// NewBeastiePrinter creates a new BeastiePrinter
+func NewBeastiePrinter() *BeastiePrinter {
+	return &BeastiePrinter{
+		lines: []string{
+			"/\\,-'''''-,/\\",
+			"\\_)       (_/",
+			"|           |",
+			"|           |",
+			" ;         ; ",
+			"  '-_____-' ",
+		},
+		index: 0,
 	}
+}
 
-	i := 0
-	fmt.Printf("%s\t", red(beastie[i]))
-	i += 1
+// Next returns the next Beastie line and safely handles overflow
+func (b *BeastiePrinter) Next() string {
+	if b.index >= len(b.lines) {
+		// Return empty padding if we've run out of lines
+		return "            "
+	}
+	line := b.lines[b.index]
+	b.index++
+	return line
+}
+
+// PrintLine prints a Beastie line alongside an info label and value
+func (b *BeastiePrinter) PrintLine(label, value string) {
+	fmt.Printf("%s\t%s\t%s\n", red(b.Next()), red(label), value)
+}
+
+func main() {
+	printer := NewBeastiePrinter()
 
 	// Memory
 	if mem, err := getMemory(); err == nil {
-		fmt.Printf("%s\t%s\n", red("Memory:"), mem)
+		printer.PrintLine("Memory:", mem)
 	}
-
-	fmt.Printf("%s\t", red(beastie[i]))
-	i += 1
 
 	// Disk usage (ZFS root)
 	if disk, err := getDiskUsage("/"); err == nil {
-		fmt.Printf("%s\t%s\n", red("Disk:"), disk)
+		printer.PrintLine("Disk:", disk)
 	}
-
-	fmt.Printf("%s\t", red(beastie[i]))
-	i += 1
 
 	// ZFS ARC usage
 	if arc, err := getARC(); err == nil {
-		fmt.Printf("%s\t%s\n", red("ARC:"), arc)
+		printer.PrintLine("ARC:", arc)
 	}
-
-	fmt.Printf("%s\t", red(beastie[i]))
-	i += 1
 
 	// Network addresses
 	if addrs, err := getInterfaceAddrs("igb0"); err == nil {
 		for _, addr := range addrs {
-			fmt.Printf("%s\t%s\n", red(addr.Type+":"), addr.Addr)
-			fmt.Printf("%s\t", red(beastie[i]))
-			i += 1
+			printer.PrintLine(addr.Type+":", addr.Addr)
 		}
 	}
 
 	// Uptime
 	if uptime, err := getUptime(); err == nil {
-		fmt.Printf("%s\t%s\n", red("Uptime:"), formatDuration(uptime))
+		printer.PrintLine("Uptime:", formatDuration(uptime))
 	}
-
-	fmt.Println("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
 }
 
 func humanReadable(pages uint64) float64 {
