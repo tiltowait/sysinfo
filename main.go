@@ -12,6 +12,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// red makes a string red.
 var red = color.New(color.FgRed, color.Bold).SprintFunc()
 
 // BeastiePrinter safely prints ASCII art alongside system info
@@ -51,6 +52,25 @@ func (b *BeastiePrinter) PrintLine(label, value string) {
 	fmt.Printf("%s\t%s\t%s\n", red(b.Next()), red(label), value)
 }
 
+// ByteSize represents a size in bytes with automatic formatting
+type ByteSize uint64
+
+// ToGB converts bytes to gigabytes
+func (b ByteSize) ToGB() float64 {
+	return float64(b) / 1024 / 1024 / 1024
+}
+
+// String returns a formatted string representation in GB with 1 decimal place
+func (b ByteSize) String() string {
+	return fmt.Sprintf("%.1fG", b.ToGB())
+}
+
+// InterfaceAddr represents an IP address.
+type InterfaceAddr struct {
+	Type string
+	Addr string
+}
+
 func main() {
 	printer := NewBeastiePrinter()
 
@@ -82,10 +102,6 @@ func main() {
 	}
 }
 
-func humanReadable(pages uint64) float64 {
-	return float64(pages) / 1024 / 1024 / 1024
-}
-
 // Get uptime using kern.boottime sysctl
 func getUptime() (time.Duration, error) {
 	// tv := &unix.Timeval{}
@@ -109,14 +125,11 @@ func getMemory() (string, error) {
 	freePages, _ := unix.SysctlUint32("vm.stats.vm.v_free_count")
 
 	freeBytes := uint64(freePages * pageSize)
-	available := freeBytes + arcSize
-	used := physMem - available
+	available := ByteSize(freeBytes + arcSize)
+	used := ByteSize(physMem - (freeBytes + arcSize))
+	physMemTotal := ByteSize(physMem)
 
-	physMemGB := humanReadable(physMem)
-	availGB := humanReadable(available)
-	usedGB := humanReadable(used)
-
-	return fmt.Sprintf("%.1fG / %.0fG (%.1fG Avail)", usedGB, physMemGB, availGB), nil
+	return fmt.Sprintf("%s / %.0fG (%s Avail)", used, physMemTotal.ToGB(), available), nil
 }
 
 // Get disk usage using statfs
@@ -126,19 +139,19 @@ func getDiskUsage(path string) (string, error) {
 		return "", err
 	}
 
-	total, err := getZPoolSize("zroot")
+	totalBytes, err := getZPoolSize("zroot")
 	if err != nil {
 		// UFS fallback
-		total = stat.Blocks * uint64(stat.Bsize)
+		totalBytes = stat.Blocks * uint64(stat.Bsize)
 	}
-	free := stat.Bfree * uint64(stat.Bsize)
-	used := total - free
+	freeBytes := stat.Bfree * uint64(stat.Bsize)
+	usedBytes := totalBytes - freeBytes
 
-	totalGB := float64(total) / 1024 / 1024 / 1024
-	usedGB := float64(used) / 1024 / 1024 / 1024
-	usedPct := float64(used) / float64(total) * 100
+	total := ByteSize(totalBytes)
+	used := ByteSize(usedBytes)
+	usedPct := float64(usedBytes) / float64(totalBytes) * 100
 
-	return fmt.Sprintf("%.1fG / %.1fG (%.1f%%)", usedGB, totalGB, usedPct), nil
+	return fmt.Sprintf("%s / %s (%.1f%%)", used, total, usedPct), nil
 }
 
 // getZPoolSize gets the size of the ZPool in bytes.
@@ -148,11 +161,6 @@ func getZPoolSize(poolName string) (uint64, error) {
 		return 0, err
 	}
 	return strconv.ParseUint(strings.TrimSpace(string(out)), 10, 64)
-}
-
-type InterfaceAddr struct {
-	Type string
-	Addr string
 }
 
 // Get interface addresses
@@ -196,15 +204,16 @@ func getARC() (string, error) {
 	mruSize, _ := unix.SysctlUint64("kstat.zfs.misc.arcstats.mru_size")
 	arcSize, _ := unix.SysctlUint64("kstat.zfs.misc.arcstats.size")
 
-	mfuGB := humanReadable(mfuSize)
-	mruGB := humanReadable(mruSize)
-	arcGB := humanReadable(arcSize)
+	mfu := ByteSize(mfuSize)
+	mru := ByteSize(mruSize)
+	arc := ByteSize(arcSize)
 
-	percent := float64(mfuSize) / float64(arcSize) * 100
+	cachePct := float64(mfuSize) / float64(arcSize) * 100
 
-	return fmt.Sprintf("%.1fG Total, %.1fG MFU, %.1fG MRU (%.1f%%)", arcGB, mfuGB, mruGB, percent), nil
+	return fmt.Sprintf("%s Total, %s MFU, %s MRU (%.1f%%)", arc, mfu, mru, cachePct), nil
 }
 
+// formatDuration formats a time duration in days, hours, minutes.
 func formatDuration(d time.Duration) string {
 	days := int(d.Hours() / 24)
 	hours := int(d.Hours()) % 24
