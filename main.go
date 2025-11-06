@@ -116,7 +116,7 @@ func getMemory() (string, error) {
 	availGB := humanReadable(available)
 	usedGB := humanReadable(used)
 
-	return fmt.Sprintf("%.1fG used / %.0fG (%.1fG avail)", usedGB, physMemGB, availGB), nil
+	return fmt.Sprintf("%.1fG / %.0fG (%.1fG Avail)", usedGB, physMemGB, availGB), nil
 }
 
 // Get disk usage using statfs
@@ -138,7 +138,7 @@ func getDiskUsage(path string) (string, error) {
 	usedGB := float64(used) / 1024 / 1024 / 1024
 	usedPct := float64(used) / float64(total) * 100
 
-	return fmt.Sprintf("%.1fG used / %.1fG total (%.1f%%)", usedGB, totalGB, usedPct), nil
+	return fmt.Sprintf("%.1fG / %.1fG (%.1f%%)", usedGB, totalGB, usedPct), nil
 }
 
 // getZPoolSize gets the size of the ZPool in bytes.
