@@ -5,35 +5,42 @@ import (
 	"net"
 	"time"
 
+	"github.com/fatih/color"
 	"golang.org/x/sys/unix"
 )
+
+var red = color.New(color.FgRed, color.Bold).SprintFunc()
 
 func main() {
 	fmt.Println("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
 
 	// Memory
 	if mem, err := getMemory(); err == nil {
-		fmt.Printf("Memory:  %s\n", mem)
+		fmt.Printf("%s  %s\n", red("Memory:"), mem)
 	}
 
 	// Disk usage (ZFS root)
 	if disk, err := getDiskUsage("/"); err == nil {
-		fmt.Printf("Disk:    %s\n", disk)
+		fmt.Printf("%s    %s\n", red("Disk:"), disk)
 	}
 
 	// Network addresses
 	if addrs, err := getInterfaceAddrs("igb0"); err == nil {
 		for _, addr := range addrs {
-			fmt.Printf("%-8s %s\n", addr.Type+":", addr.Addr)
+			fmt.Printf("%s %s\n", red(addr.Type+":"), addr.Addr)
 		}
 	}
 
 	// Uptime
 	if uptime, err := getUptime(); err == nil {
-		fmt.Printf("Uptime:  %s\n", formatDuration(uptime))
+		fmt.Printf("%s  %s\n", red("Uptime:"), formatDuration(uptime))
 	}
 
 	fmt.Println("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
+}
+
+func humanReadable(pageSize, pages uint64) float64 {
+	return float64(pages*pageSize) / 1024 / 1024 / 1024
 }
 
 // Get uptime using kern.boottime sysctl
@@ -47,36 +54,26 @@ func getUptime() (time.Duration, error) {
 	return time.Since(bootTime), nil
 }
 
-// Get memory stats using vm.stats sysctls
+// getMemory gets memory stats using sysctls
 func getMemory() (string, error) {
-	// Get page size
 	pageSize, err := unix.SysctlUint32("hw.pagesize")
 	if err != nil {
 		return "", err
 	}
 
-	// Get page counts
-	active, _ := unix.SysctlUint32("vm.stats.vm.v_active_count")
-	inactive, _ := unix.SysctlUint32("vm.stats.vm.v_inactive_count")
-	wired, _ := unix.SysctlUint32("vm.stats.vm.v_wire_count")
-	free, _ := unix.SysctlUint32("vm.stats.vm.v_free_count")
-	laundry, _ := unix.SysctlUint32("vm.stats.vm.v_laundry_count")
+	physMem, _ := unix.SysctlUint64("hw.physmem")
+	arcSize, _ := unix.SysctlUint64("kstat.zfs.misc.arcstats.size")
+	freePages, _ := unix.SysctlUint32("vm.stats.vm.v_free_count")
 
-	// Convert to GB
-	toGB := func(pages uint32) float64 {
-		return float64(pages*pageSize) / 1024 / 1024 / 1024
-	}
+	freeBytes := uint64(freePages * pageSize)
+	available := freeBytes + arcSize
+	used := physMem - available
 
-	activeGB := toGB(active)
-	inactiveGB := toGB(inactive)
-	wiredGB := toGB(wired)
-	freeGB := toGB(free)
-	laundryGB := toGB(laundry)
-	usedGB := activeGB + inactiveGB + wiredGB + laundryGB
-	totalGB := usedGB + freeGB
+	physMemGB := humanReadable(1, physMem)
+	availGB := humanReadable(1, available)
+	usedGB := humanReadable(1, used)
 
-	return fmt.Sprintf("%.1fG used / %.1fG total (Active: %.1fG, Inactive: %.1fG, Wired: %.1fG, Free: %.1fG)",
-		usedGB, totalGB, activeGB, inactiveGB, wiredGB, freeGB), nil
+	return fmt.Sprintf("%.1fG used / %.1fG (%.1fG avail)", usedGB, physMemGB, availGB), nil
 }
 
 // Get disk usage using statfs
